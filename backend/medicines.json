@@ -1,0 +1,20 @@
+{
+  "paracetamol": {
+    "name": "Paracetamol",
+    "salt": "Paracetamol",
+    "strength": "500mg",
+    "use": "Fever / pain"
+  },
+  "crocin": {
+    "name": "Crocin",
+    "salt": "Paracetamol",
+    "strength": "500mg",
+    "use": "Fever / pain"
+  },
+  "dolo": {
+    "name": "Dolo 650",
+    "salt": "Paracetamol",
+    "strength": "650mg",
+    "use": "Fever / pain"
+  }
+}
