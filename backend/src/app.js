@@ -13,9 +13,14 @@ const app = express();
 app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, '..', 'dist')))
+
+const allaworigin =[
+  "http://localhost:5173",
+  "https://patel-nks2.onrender.com"
+]
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: allaworigin,
     credentials: true,
   })
 );
