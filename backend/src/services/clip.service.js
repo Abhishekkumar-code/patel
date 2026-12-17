@@ -3,10 +3,12 @@ import {
   AutoProcessor,
   CLIPVisionModelWithProjection,
   RawImage,
-} from "@xenova/transformers";
+  env,
+} from "@huggingface/transformers";
 
 sharp.cache(false);
 sharp.concurrency(1);
+env.cacheDir = "/tmp/models";
 
 const MODEL_ID = "Xenova/clip-vit-base-patch32";
 const MAX_REGIONS = 5;
@@ -22,7 +24,14 @@ async function getClip() {
   }
   if (!modelPromise) {
     modelPromise = CLIPVisionModelWithProjection.from_pretrained(MODEL_ID, {
-      quantized: true,
+      dtype: "q8",
+      session_options: {
+        graphOptimizationLevel: "disabled",
+        enableCpuMemArena: false,
+        enableMemPattern: false,
+        intraOpNumThreads: 1,
+        interOpNumThreads: 1,
+      },
     });
   }
   const [processor, model] = await Promise.all([processorPromise, modelPromise]);
