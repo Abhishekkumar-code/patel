@@ -1,16 +1,15 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import {
-  embedBuffer,
-  embedRawImage,
-  extractCodeRegions,
-} from "../services/clip.service.js";
 import { classify, ensureIndex } from "../services/pinecone.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const MEDICINES_PATH = path.resolve(__dirname, "../../medicines.json");
+
+const loadClip = () => import("../services/clip.service.js");
+
+const mb = () => Math.round(process.memoryUsage().rss / 1024 / 1024) + " MB";
 
 function loadMedicines() {
   if (!fs.existsSync(MEDICINES_PATH)) {
@@ -60,13 +59,21 @@ export async function uploadimage(req, res) {
       });
     }
 
+    console.log("upload start:", mb(), "file size:", req.file.size);
+
+    const { embedRawImage, extractCodeRegions } = await loadClip();
+    console.log("clip module loaded:", mb());
+
     const minScore = Number(process.env.MIN_SCORE || 0.85);
     const medicines = loadMedicines();
     const regions = await extractCodeRegions(req.file.buffer);
+    console.log("regions:", regions.length, mb());
+
     const results = [];
 
     for (const region of regions) {
       const vector = await embedRawImage(region);
+      console.log("embedded:", mb());
       const classified = await classify(vector, 3);
       results.push(formatPrediction(classified, medicines, minScore));
     }
@@ -82,6 +89,7 @@ export async function uploadimage(req, res) {
       results,
     });
   } catch (err) {
+    console.error("UPLOAD ERROR:", err);
     return res.status(500).json({
       message: err.message || "Failed to analyze prescription image",
     });
@@ -105,6 +113,7 @@ export async function trainimages(req, res) {
       });
     }
 
+    const { embedBuffer } = await loadClip();
     const index = await ensureIndex();
     const vectors = [];
 
@@ -132,6 +141,7 @@ export async function trainimages(req, res) {
       count: vectors.length,
     });
   } catch (err) {
+    console.error("TRAIN ERROR:", err);
     return res.status(500).json({
       message: err.message || "Failed to upload training samples",
     });
