@@ -14,7 +14,9 @@ async function getClip() {
     processorPromise = AutoProcessor.from_pretrained(MODEL_ID);
   }
   if (!modelPromise) {
-    modelPromise = CLIPVisionModelWithProjection.from_pretrained(MODEL_ID);
+    modelPromise = CLIPVisionModelWithProjection.from_pretrained(MODEL_ID, {
+      quantized: true,
+    });
   }
   const [processor, model] = await Promise.all([
     processorPromise,
@@ -71,7 +73,17 @@ function cropRawImage(image, x1, y1, x2, y2) {
 
 export async function extractCodeRegions(buffer) {
   const blob = new Blob([buffer]);
-  const image = await RawImage.fromBlob(blob);
+  let image = await RawImage.fromBlob(blob);
+
+  const maxSide = 900;
+  if (image.width > maxSide || image.height > maxSide) {
+    const scale = maxSide / Math.max(image.width, image.height);
+    image = await image.resize(
+      Math.max(1, Math.round(image.width * scale)),
+      Math.max(1, Math.round(image.height * scale))
+    );
+  }
+
   const { width, height, channels, data } = image;
 
   const gray = new Float32Array(width * height);
