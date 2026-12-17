@@ -1,10 +1,17 @@
+import sharp from "sharp";
 import {
   AutoProcessor,
   CLIPVisionModelWithProjection,
   RawImage,
 } from "@xenova/transformers";
 
+sharp.cache(false);
+sharp.concurrency(1);
+
 const MODEL_ID = "Xenova/clip-vit-base-patch32";
+const MAX_REGIONS = 5;
+
+const mb = () => Math.round(process.memoryUsage().rss / 1024 / 1024) + " MB";
 
 let processorPromise = null;
 let modelPromise = null;
@@ -18,11 +25,23 @@ async function getClip() {
       quantized: true,
     });
   }
-  const [processor, model] = await Promise.all([
-    processorPromise,
-    modelPromise,
-  ]);
+  const [processor, model] = await Promise.all([processorPromise, modelPromise]);
   return { processor, model };
+}
+
+
+export async function warmup() {
+  console.log("before model load:", mb());
+  await getClip();
+  console.log("CLIP ready:", mb());
+}
+
+
+let chain = Promise.resolve();
+function runExclusive(fn) {
+  const p = chain.then(fn);
+  chain = p.catch(() => {});
+  return p;
 }
 
 function normalize(vec) {
@@ -38,16 +57,35 @@ function normalize(vec) {
   return out;
 }
 
-export async function embedRawImage(image) {
-  const { processor, model } = await getClip();
-  const inputs = await processor(image);
-  const { image_embeds } = await model(inputs);
-  return normalize(Array.from(image_embeds.data));
+
+async function decodeToRawImage(buffer, maxSide) {
+  const { data, info } = await sharp(buffer)
+    .rotate()
+    .resize({
+      width: maxSide,
+      height: maxSide,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .removeAlpha()
+    .toColourspace("srgb")
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  return new RawImage(new Uint8ClampedArray(data), info.width, info.height, info.channels);
+}
+
+export function embedRawImage(image) {
+  return runExclusive(async () => {
+    const { processor, model } = await getClip();
+    const inputs = await processor(image);
+    const { image_embeds } = await model(inputs);
+    return normalize(Array.from(image_embeds.data));
+  });
 }
 
 export async function embedBuffer(buffer) {
-  const blob = new Blob([buffer]);
-  const image = await RawImage.fromBlob(blob);
+  const image = await decodeToRawImage(buffer, 1024);
   return embedRawImage(image);
 }
 
@@ -72,17 +110,7 @@ function cropRawImage(image, x1, y1, x2, y2) {
 }
 
 export async function extractCodeRegions(buffer) {
-  const blob = new Blob([buffer]);
-  let image = await RawImage.fromBlob(blob);
-
-  const maxSide = 900;
-  if (image.width > maxSide || image.height > maxSide) {
-    const scale = maxSide / Math.max(image.width, image.height);
-    image = await image.resize(
-      Math.max(1, Math.round(image.width * scale)),
-      Math.max(1, Math.round(image.height * scale))
-    );
-  }
+  const image = await decodeToRawImage(buffer, 900);
 
   const { width, height, channels, data } = image;
 
@@ -191,6 +219,7 @@ export async function extractCodeRegions(buffer) {
     const cy2 = Math.min(height, y2 + padY + 1);
 
     regions.push(cropRawImage(image, cx1, cy1, cx2, cy2));
+    if (regions.length >= MAX_REGIONS) break;
   }
 
   return regions.length > 0 ? regions : [image];
